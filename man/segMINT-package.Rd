@@ -4,20 +4,10 @@
 \name{segMINT-package}
 \alias{segMINT}
 \alias{segMINT-package}
-\title{segMINT: Process MINT Simulation Results and Create DuckDB Databases}
+\title{segMINT: Segment and Process MINT Simulation Results}
 \description{
-The segMINT package provides two main functions:
-\itemize{
-  \item \code{get_results()}: Read and process simulation results from RDS files
-  \item \code{create_database()}: Create or update a DuckDB database with results
+Provides tools to fetch, process, and store MINT simulation results from RDS files into DuckDB databases. The package handles nested parameter structures, treatment timesteps, and tracks problematic simulations during processing.
 }
-}
-\section{Main Functions}{
-
-The package is designed to handle large-scale simulation results efficiently
-by processing them incrementally and storing them in DuckDB for fast querying.
-}
-
 \author{
 \strong{Maintainer}: Cosmo Santoni \email{cosmo.santoni@imperial.ac.uk}
 
