@@ -184,6 +184,78 @@ fetch_inputs(con = NULL, raw_db_path = NULL, parameter_index = NULL,
 
 **Returns:** One-row data frame with static inputs (eir, Q0, phi_bednets, seasonal, routine, etc.)
 
+#### `tabulate_cases()`
+
+Compute annual averages of `cases_per_1000` for a **baseline year** and one or more **future years**, optionally averaging across simulations (the “stochastic average”). Returns baseline vs. future values along with absolute and percent changes.
+
+```r
+tabulate_cases(
+  con = NULL,
+  raw_db_path = NULL,
+  parameter_index = NULL,  # provide one of these two
+  global_index = NULL,     # provide one of these two
+  baseline_year,
+  future_years,
+  stochastic_average = TRUE,
+  output_dir = NULL,
+  table_name = "simulation_results",
+  days_per_year = 365
+)
+```
+
+**Parameters:**
+- `con`, `raw_db_path`: As elsewhere—provide either an open connection or a path.
+- `parameter_index` / `global_index`: Choose one to identify the parameter set.
+- `baseline_year`: Integer ≥ 0. Uses the window **[baseline_year×days_per_year, (baseline_year+1)×days_per_year)**.
+- `future_years`: Integer vector of years **strictly greater** than `baseline_year`. Each uses its own year window.
+- `stochastic_average`: If `TRUE` (default), the result is averaged **across simulations that have both baseline and the given future year**. If `FALSE`, returns one row **per simulation**.
+- `output_dir`: Optional folder to also write a CSV summary.
+- `table_name`, `days_per_year`: As elsewhere.
+
+**Returned columns:**
+- If `stochastic_average = TRUE` (one row per future year):
+  - `parameter_index`, `global_index`, `baseline_year`, `future_year`,
+  - `baseline_cases_per_1000`, `future_cases_per_1000`,
+  - `delta_cases_per_1000` (absolute change),
+  - `percent_change` (relative to baseline, %),
+  - `n_sims_used` (sims contributing to that comparison).
+- If `stochastic_average = FALSE` (one row per simulation per future year): the same, plus `simulation_index` and timestep counts.
+
+**Year windows (important):**
+We use a 0-indexed mapping `year = floor(timesteps / days_per_year)`.
+- Year 0 → timesteps `[0×365, 1×365)` → with day-1 indexing this is **1–364**
+- Year 1 → **365–729**
+- Year 2 → **730–1094**
+- In general, **year _y_ → [y×365, (y+1)×365)** (start inclusive, end exclusive)
+
+**Examples**
+
+Compare the year **before** interventions at `9*365` to the post-intervention years up to the end of a 12-year run (timestep 4380):
+
+```r
+tabulate_cases(
+  con,              # or raw_db_path = "simulation_database.duckdb"
+  parameter_index = 3,       # or global_index = "simulation_results_17.rds"
+  baseline_year = 8,         # the year before 9*365  (covers 2920–3284)
+  future_years = 9:11,       # years 9,10,11 (covers 3285–4379 altogether)
+  stochastic_average = TRUE
+)
+```
+
+Per-simulation breakdown instead of the stochastic average:
+
+```r
+tabulate_cases(
+  raw_db_path = raw_db_path,
+  global_index = "simulation_results_17.rds",
+  baseline_year = 2,
+  future_years = c(4,5,6),
+  stochastic_average = FALSE,
+  output_dir = "results/"
+)
+```
+
+
 ### Visualization Functions
 
 #### `plot_prevalence()`
