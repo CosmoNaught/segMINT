@@ -1,28 +1,29 @@
 # segMINT
 
-An R package for segmenting and processing MINT simulation results stored in RDS files, converting them into queryable DuckDB databases.
+An R package for segmenting, processing, and analyzing MINT simulation results stored in RDS files, converting them into queryable DuckDB databases with built-in visualization capabilities.
 
 ## Overview
 
-segMINT provides a streamlined workflow for handling large-scale MINT simulation outputs. It processes nested parameter structures, treatment timesteps, and multiple simulation outputs while tracking any problematic simulations encountered during processing.
+segMINT provides a comprehensive workflow for handling large-scale MINT (Malaria INTervention) simulation outputs. It processes nested parameter structures, treatment timesteps, and multiple simulation outputs while tracking problematic simulations, and offers powerful querying and visualization tools for analysis.
 
 ## Features
 
 - **Efficient File Processing**: Handle large collections of RDS files with progress tracking
-- **Flexible Data Selection**: Process all files or specific subsets
-- **Randomization Support**: Optionally randomize file processing order with seed control
+- **Flexible Data Selection**: Process all files or specific subsets with optional randomization
 - **Robust Error Handling**: Track and report problematic simulations without stopping the pipeline
 - **In-Memory Processing**: Create databases in memory before committing to disk
 - **DuckDB Integration**: Leverage DuckDB's powerful query capabilities for analysis
+- **Built-in Visualization**: Generate prevalence plots with campaign intervention markers
+- **Advanced Querying**: Filter simulation results using intuitive R syntax
 
 ## Installation
 
 ```r
-# Install from source
-devtools::install_github("username/segMINT")
+# Install from GitHub
+devtools::install_github("CosmoNaught/segMINT")
 
 # Or install from local directory
-devtools::install("path/to/segMINT")
+devtools::install_local("/path/to/segMINT", force = TRUE)
 ```
 
 ### Dependencies
@@ -30,41 +31,59 @@ devtools::install("path/to/segMINT")
 - R (>= 3.5.0)
 - DBI (>= 1.1.0)
 - duckdb (>= 0.8.0)
+- graphics (base R)
+- grDevices (base R)
+- stats (base R)
+- utils (base R)
 
 ## Quick Start
 
 ```r
 library(segMINT)
+library(DBI)
+library(duckdb)
 
-# Step 1: Fetch RDS files from your simulation directory
-data <- fetch_data(
-  file_path = "/path/to/simulation/results",
+# Configuration
+simulation_folder <- "/path/to/simulation/results"
+output_folder <- "/path/to/output"
+
+# Step 1: Fetch RDS files
+fetched <- fetch_data(
+  file_path = simulation_folder,
   index = "all",      # or specify indices like 1:100
-  random = FALSE      # set TRUE to randomize order
+  random = TRUE,      # randomize processing order
+  seed = 123         # for reproducibility
 )
 
 # Step 2: Create database in memory
 db <- create_database(
-  fetched_data = data,
-  table_name = "simulation_results"
+  fetched_data = fetched,
+  table_name = "simulation_results",
+  verbose = TRUE
 )
 
-# Check for any problematic simulations
+# Check for problematic simulations
 if (nrow(db$problematic_sims) > 0) {
-  print(db$problematic_sims)
+  cat("Problematic simulations found:", nrow(db$problematic_sims), "\n")
+  write.csv(db$problematic_sims, "problematic_sims.csv", row.names = FALSE)
 }
 
 # Step 3: Write database to disk
-write_database(
+raw_db_path <- write_database(
   database_object = db,
-  file_path = "/path/to/output",
-  file_name = "simulations.duckdb"
+  file_path = output_folder,
+  file_name = "simulation_database.duckdb"
 )
+
+# Don't forget to disconnect
+DBI::dbDisconnect(db$con)
 ```
 
-## Main Functions
+## Core Functions
 
-### `fetch_data()`
+### Data Processing Functions
+
+#### `fetch_data()`
 
 Retrieves RDS files from a directory and initializes tracking for problematic simulations.
 
@@ -72,92 +91,236 @@ Retrieves RDS files from a directory and initializes tracking for problematic si
 fetch_data(file_path, index = "all", random = FALSE, seed = 123)
 ```
 
+**Parameters:**
 - `file_path`: Directory containing simulation RDS files
-- `index`: "all" for all files, or numeric vector for specific files
-- `random`: Randomize file processing order
-- `seed`: Random seed for reproducibility
+- `index`: "all" for all files, or numeric vector for specific files (e.g., `1:100`)
+- `random`: Logical. Randomize file processing order
+- `seed`: Random seed for reproducibility when `random = TRUE`
 
-### `create_database()`
+**Returns:** List with `files` (paths) and `problematic_sims` (empty data frame)
 
-Processes RDS files and creates an in-memory DuckDB database.
+#### `create_database()`
+
+Processes RDS files and creates an in-memory DuckDB database with calculated prevalence and cases per 1000.
 
 ```r
 create_database(fetched_data, table_name = "simulation_results", verbose = TRUE)
 ```
 
+**Parameters:**
 - `fetched_data`: Output from `fetch_data()`
 - `table_name`: Name for the database table
 - `verbose`: Show progress bar
 
-### `write_database()`
+**Returns:** List with `con` (connection), `table_name`, and `problematic_sims`
 
-Writes the in-memory database to disk.
+#### `write_database()`
+
+Writes the in-memory database to disk efficiently without materializing in R.
 
 ```r
 write_database(database_object, file_path, file_name)
 ```
 
+**Parameters:**
 - `database_object`: Output from `create_database()`
 - `file_path`: Directory to save the database
 - `file_name`: Database filename (should end with .duckdb)
 
-## Database Structure
+**Returns:** Full path to created database file
 
-The resulting database table contains:
+### Query and Analysis Functions
 
-- **Simulation identifiers**: `parameter_index`, `simulation_index`, `global_index`
-- **Time data**: `timesteps`
-- **Outcome measures**: `n_detect_lm_0_1825`, `n_age_0_1825`, `n_inc_clinical_0_36500`, `n_age_0_36500`
-- **Flattened parameters**: All MINT parameters as individual columns
-- **Treatment timesteps**: `treatment_dt_bednet`, `treatment_dt_irs`, `treatment_dt_lsm` (comma-separated)
+#### `query_database()`
 
-## Querying the Database
+Query the database using intuitive R-style filters.
 
 ```r
+query_database(con = NULL, raw_db_path = NULL, filters = list(), 
+               limit = NULL, table_name = "simulation_results")
+```
+
+**Parameters:**
+- `con`: Optional DuckDB connection object
+- `raw_db_path`: Path to .duckdb file (if con not provided)
+- `filters`: Named list of filters (see examples below)
+- `limit`: Optional row limit for previewing
+- `table_name`: Table to query
+
+**Filter Examples:**
+```r
+# Single value equality
+filters = list(seasonal = 1, routine = 1)
+
+# Range filters (2-element vectors)
+filters = list(eir = c(30, 50), Q0 = c(0.5, 0.7))
+
+# Multiple values (IN clause)
+filters = list(global_index = c("file1.rds", "file2.rds"))
+
+# Combined filters (AND-ed together)
+filters = list(
+  seasonal = 1,
+  eir = c(30, 50),
+  phi_bednets = c(0.4, 0.8)
+)
+```
+
+#### `fetch_inputs()`
+
+Retrieve static input parameters for a specific simulation.
+
+```r
+fetch_inputs(con = NULL, raw_db_path = NULL, parameter_index = NULL, 
+             global_index = NULL, table_name = "simulation_results")
+```
+
+**Parameters:**
+- `con`: Optional DuckDB connection
+- `raw_db_path`: Path to .duckdb file (if con not provided)
+- `parameter_index`: Integer index (provide one of parameter_index OR global_index)
+- `global_index`: Character string (provide one of parameter_index OR global_index)
+- `table_name`: Table name
+
+**Returns:** One-row data frame with static inputs (eir, Q0, phi_bednets, seasonal, routine, etc.)
+
+### Visualization Functions
+
+#### `plot_prevalence()`
+
+Generate prevalence plots over time with intervention campaign markers.
+
+```r
+plot_prevalence(con = NULL, raw_db_path = NULL, parameter_index = NULL,
+                global_index = NULL, start_timestep = NULL, end_timestep = NULL,
+                output_dir = NULL, table_name = "simulation_results", 
+                days_per_year = 365)
+```
+
+**Parameters:**
+- `con`: Optional DuckDB connection
+- `raw_db_path`: Path to .duckdb file (if con not provided)
+- `parameter_index`: Integer (provide one of parameter_index OR global_index)
+- `global_index`: Character string (provide one of parameter_index OR global_index)
+- `start_timestep`: Optional start timestep in days
+- `end_timestep`: Optional end timestep in days
+- `output_dir`: Directory to save PDF (NULL plots to current device)
+- `table_name`: Table name
+- `days_per_year`: Days per year for conversion (default 365)
+
+**Features:**
+- Individual simulation trajectories (grey lines)
+- Mean across simulations (red line)
+- Campaign intervention markers (bednet, IRS, LSM)
+- Reference line at year 9
+- Automatic legend with simulation count
+
+## Database Structure
+
+The resulting database contains:
+
+| Column Type | Columns | Description |
+|------------|---------|-------------|
+| **Identifiers** | `parameter_index`, `simulation_index`, `global_index` | Unique simulation identifiers |
+| **Time** | `timesteps` | Simulation timestep in days |
+| **Outcomes** | `n_detect_lm_0_1825`, `n_age_0_1825`, `n_inc_clinical_0_36500`, `n_age_0_36500` | Raw simulation outputs |
+| **Calculated** | `prevalence`, `cases_per_1000` | Derived metrics |
+| **Parameters** | All MINT parameters | Flattened from nested structure |
+| **Interventions** | `treatment_dt_bednet`, `treatment_dt_irs`, `treatment_dt_lsm` | Comma-separated timesteps |
+
+## Complete Workflow Example
+
+```r
+library(segMINT)
 library(DBI)
 library(duckdb)
 
-# Connect to the saved database
-con <- dbConnect(duckdb(), dbdir = "simulations.duckdb")
+# =============================================================================
+# PART 1: Create and Save Database
+# =============================================================================
 
-# Example queries
-results <- dbGetQuery(con, "
-  SELECT * 
-  FROM simulation_results 
-  WHERE timesteps = 3000
-  LIMIT 10
-")
+simulation_folder <- "/path/to/simulations"
+output_folder <- "/path/to/output"
 
-# Don't forget to disconnect
-dbDisconnect(con)
-```
+# Fetch and process files
+cat("Step 1: Fetching RDS files...\n")
+fetched <- fetch_data(
+  file_path = simulation_folder,
+  index = "all",
+  random = TRUE
+)
+cat("Found", length(fetched$files), "RDS files\n\n")
 
-## Handling Problematic Simulations
+# Create database
+cat("Step 2: Creating database...\n")
+db <- create_database(
+  fetched_data = fetched,
+  table_name = "simulation_results",
+  verbose = TRUE
+)
 
-The package tracks simulations with empty timesteps or other issues:
-
-```r
-# After creating database, check problematic simulations
+# Handle problematic simulations
 if (nrow(db$problematic_sims) > 0) {
-  # Save to CSV for review
-  write.csv(db$problematic_sims, "problematic_sims.csv", row.names = FALSE)
-  
-  # Analyze by parameter index
-  summary <- aggregate(
-    simulation_index ~ parameter_index, 
-    data = db$problematic_sims,
-    FUN = length
+  cat("\nProblematic simulations:", nrow(db$problematic_sims), "\n")
+  write.csv(
+    db$problematic_sims,
+    file.path(output_folder, "problematic_simulations.csv"),
+    row.names = FALSE
   )
-  print(summary)
 }
+
+# Save to disk
+cat("\nStep 3: Writing database to disk...\n")
+raw_db_path <- write_database(
+  database_object = db,
+  file_path = output_folder,
+  file_name = "simulation_database.duckdb"
+)
+
+DBI::dbDisconnect(db$con)
+
+# =============================================================================
+# PART 2: Query and Visualize
+# =============================================================================
+
+# Connect to saved database
+con <- dbConnect(duckdb(), dbdir = raw_db_path, read_only = TRUE)
+
+# Query with filters
+results <- query_database(
+  con,
+  filters = list(
+    seasonal = 1,
+    routine = 0,
+    eir = c(30, 50),
+    Q0 = c(0.5, 0.7)
+  )
+)
+print(head(results))
+
+# Get inputs for specific simulation
+inputs <- fetch_inputs(con, parameter_index = 1012)
+print(inputs)
+
+# Generate prevalence plot
+plot_prevalence(
+  con, 
+  parameter_index = 1012,
+  start_timestep = 6*365,  # years 6-12
+  end_timestep = 12*365,
+  output_dir = output_folder
+)
+
+# Create combined PDF with multiple plots
+pdf(file.path(output_folder, "combined_plots.pdf"), width = 10, height = 7)
+for (idx in c(1012, 1013, 1014)) {
+  plot_prevalence(con, parameter_index = idx, 
+                  start_timestep = 6*365, end_timestep = 12*365)
+}
+dev.off()
+
+DBI::dbDisconnect(con)
 ```
-
-## Performance Tips
-
-1. **Memory Management**: The package processes files incrementally and runs garbage collection between files
-2. **Large Datasets**: For very large datasets, consider processing in batches using the `index` parameter
-3. **Randomization**: Use randomization with a fixed seed for reproducible sampling of large datasets
-4. **Progress Tracking**: Keep `verbose = TRUE` for long-running operations to monitor progress
 
 ## Advanced Usage
 
@@ -169,31 +332,76 @@ data <- fetch_data("/path/to/files", index = 1:1000, random = TRUE, seed = 42)
 db <- create_database(data, "subset_results")
 ```
 
-### Custom Queries After Creation
+### Complex Queries
 
 ```r
-# Query directly from the in-memory database before writing to disk
-results <- dbGetQuery(db$con, "SELECT COUNT(*) FROM simulation_results")
-print(results)
+# Multi-parameter filtering
+results <- query_database(
+  raw_db_path,
+  filters = list(
+    seasonal = 1,
+    routine = 0,
+    eir = c(30, 50),
+    Q0 = c(0.5, 0.7),
+    phi_bednets = c(0.4, 0.8),
+    irs_use = c(0.2, 0.6),
+    lsm = c(0.2, 0.5)
+  ),
+  limit = 1000  # Preview first 1000 rows
+)
 ```
+
+### Direct SQL Queries
+
+```r
+# For complex analyses, use SQL directly
+con <- dbConnect(duckdb(), dbdir = "simulation_database.duckdb")
+
+results <- dbGetQuery(con, "
+  SELECT parameter_index, 
+         AVG(prevalence) as mean_prevalence,
+         COUNT(DISTINCT simulation_index) as n_sims
+  FROM simulation_results 
+  WHERE timesteps = 3650
+  GROUP BY parameter_index
+  ORDER BY mean_prevalence DESC
+  LIMIT 10
+")
+
+dbDisconnect(con)
+```
+
+## Performance Tips
+
+1. **Memory Management**: Process files incrementally with automatic garbage collection
+2. **Large Datasets**: Use the `index` parameter to process in batches
+3. **Randomization**: Use with fixed seed for reproducible sampling
+4. **Progress Tracking**: Keep `verbose = TRUE` for long operations
+5. **Database Writing**: Uses efficient ATTACH/CREATE TABLE AS for minimal memory usage
 
 ## Troubleshooting
 
 ### No files found
-- Check that your RDS files match the pattern `simulation_results_*.rds`
-- Verify the file path is correct
+- Ensure RDS files match pattern `simulation_results_*.rds`
+- Verify correct file path
 
 ### Memory issues
-- Process files in smaller batches using the `index` parameter
-- Ensure sufficient RAM for your dataset size
+- Process in smaller batches using `index` parameter
+- Close unused connections with `dbDisconnect()`
 
-### Database write errors
-- Verify write permissions for the output directory
-- Check available disk space
+### Slow queries
+- Create indices on frequently queried columns
+- Use `limit` parameter for previewing large results
 
-## Contributing
+### Plot issues
+- Ensure timestep range contains data
+- Check that parameter_index or global_index exists
+- Verify output directory has write permissions
 
-Contributions are welcome! Please feel free to submit issues or pull requests.
+## Author
+
+**CosmoNaught**  
+GitHub: [github.com/CosmoNaught](https://github.com/CosmoNaught)
 
 ## License
 
