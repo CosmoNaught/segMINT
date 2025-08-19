@@ -27,27 +27,6 @@ list_rds_files <- function(folder, N) {
   files
 }
 
-#' Flatten Nested Lists (Internal)
-#'
-#' @param x List to flatten
-#' @param parent_key Parent key for naming
-#' @return Flattened list
-#' @noRd
-flatten_list <- function(x, parent_key = "") {
-  out <- list()
-  for (nm in names(x)) {
-    val <- x[[nm]]
-    new_name <- if (parent_key == "") nm else paste0(parent_key, "_", nm)
-    if (is.list(val) && !is.null(names(val))) {
-      deeper <- flatten_list(val, new_name)
-      out <- c(out, deeper)
-    } else {
-      out[[new_name]] <- val
-    }
-  }
-  out
-}
-
 #' Process Single RDS File (Internal)
 #'
 #' This version returns both the processed data frame and updated problematic_sims
